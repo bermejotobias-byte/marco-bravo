@@ -82,6 +82,8 @@
     background:
       linear-gradient(118deg, transparent 8%, rgba(255,255,255,0.07) 16%, rgba(255,255,255,0.17) 25%, rgba(255,255,255,0.08) 33%, rgba(255,255,255,0.025) 41%, transparent 50%),
       radial-gradient(ellipse 54% 54% at 50% 50%, rgba(255,226,170,0.15), rgba(255,226,170,0.05) 50%, transparent 78%);
+    /* bordes difuminados (estático, se pinta una vez): sin esto el haz se cortaba en el borde de la caja */
+    -webkit-mask: radial-gradient(closest-side, #000 55%, transparent 100%); mask: radial-gradient(closest-side, #000 55%, transparent 100%);
   }
   .menu { display: flex; justify-content: flex-end; gap: clamp(18px, 3vw, 40px); position: relative; z-index: 2; }
   .menu a {
