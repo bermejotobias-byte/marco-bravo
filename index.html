@@ -68,6 +68,10 @@
       linear-gradient(118deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.035) 24%, rgba(255,255,255,0) 42%),
       linear-gradient(118deg, rgba(255,255,255,0) 52%, rgba(255,255,255,0.045) 60%, rgba(255,255,255,0) 68%);
   }  .cristal > * { position: relative; z-index: 2; }
+  /* vidrio esmerilado sin backdrop-filter: una copia chiquita del video dibujada en un canvas y agrandada (queda borrosa sola).
+     El backdrop-filter recalculaba el desenfoque en cada cuadro y en placas de video integradas trababa la lluvia. */
+  .cristal > .copia-lluvia { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; }
+  .cristal.con-copia { backdrop-filter: none; -webkit-backdrop-filter: none; }
   .hero .vidrio { position: absolute; }   /* la placa del header sigue centrada sobre la lluvia */
 
   /* halo de luz tenue por detrás del vidrio + haz diagonal desde arriba a la izquierda */
@@ -76,9 +80,8 @@
     content: ""; position: absolute; pointer-events: none; z-index: 0;
     left: -12%; right: -12%; top: -30%; bottom: -30%;
     background:
-      linear-gradient(118deg, transparent 14%, rgba(255,255,255,0.22) 25%, rgba(255,255,255,0.07) 32%, transparent 42%),
-      radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255,226,170,0.16), transparent 72%);
-    filter: blur(26px);
+      linear-gradient(118deg, transparent 8%, rgba(255,255,255,0.07) 16%, rgba(255,255,255,0.17) 25%, rgba(255,255,255,0.08) 33%, rgba(255,255,255,0.025) 41%, transparent 50%),
+      radial-gradient(ellipse 54% 54% at 50% 50%, rgba(255,226,170,0.15), rgba(255,226,170,0.05) 50%, transparent 78%);
   }
   .menu { display: flex; justify-content: flex-end; gap: clamp(18px, 3vw, 40px); position: relative; z-index: 2; }
   .menu a {
@@ -192,13 +195,12 @@
   .colgantes { position: relative; overflow: hidden; overflow-x: clip; overflow-y: visible; }
   .anzuelo {
     position: absolute; top: 0; height: calc(100% - clamp(14px, 1.6vw, 22px)); width: auto; pointer-events: none;
-    will-change: transform;               /* recorte con transparencia: se hamaca en el compositor, sin mezcla */
     /* el hilo nace desde arriba: el degradé viene dentro del webp (una máscara acá repintaba en cada cuadro) */
-    transform-origin: 50% 0; animation: hamaca 7s ease-in-out infinite;
+    transform-origin: 50% 0; transform: rotate(0.6deg);
   }
   .colgantes.quietos .anzuelo { animation-play-state: paused; }
   .anzuelo.izq { right: calc(50% + 330px); }
-  .anzuelo.der { left: calc(50% + 330px); animation-duration: 8.5s; animation-delay: -3s; }
+  .anzuelo.der { left: calc(50% + 330px); transform: rotate(-0.6deg); }
   @keyframes hamaca { 0%, 100% { transform: rotate(1.2deg); } 50% { transform: rotate(-1.2deg); } }
   @media (prefers-reduced-motion: reduce) { .anzuelo { animation: none; } }
   @media (max-width: 980px) { .anzuelo { display: none; } }
@@ -356,6 +358,7 @@
 <video class="lluvia" muted loop playsinline autoplay preload="auto" aria-hidden="true"></video>
 <header class="hero halo">
   <div class="vidrio cristal">
+    <canvas class="copia-lluvia" aria-hidden="true"></canvas>
     <nav class="menu" aria-label="Principal">
       <a href="#cuadros">Cuadros</a>
       <a href="#como">Cómo se hacen</a>
@@ -473,6 +476,43 @@
   video.src = base + '.mp4';
   if (reduce) { video.removeAttribute('autoplay'); video.pause(); }
 
+
+  // copia borrosa del video dentro de la placa: se dibuja chiquita (1/6) con desenfoque y el navegador la agranda
+  const placa = document.querySelector('.hero .cristal');
+  const lienzo = placa && placa.querySelector('.copia-lluvia');
+  if (lienzo) {
+    const ctx = lienzo.getContext('2d');
+    const conFiltro = 'filter' in ctx;
+    const FACTOR = conFiltro ? 6 : 12, M = 4;
+    let src = null;
+    const dibujar = () => {
+      if (!src || video.readyState < 2) return;
+      ctx.drawImage(video, src[0], src[1], src[2], src[3], -M, -M, lienzo.width + 2 * M, lienzo.height + 2 * M);
+    };
+    const medidas = () => {
+      if (!video.videoWidth) return;
+      const e = video.getBoundingClientRect(), p = placa.getBoundingClientRect();
+      const s = Math.max(e.width / video.videoWidth, e.height / video.videoHeight);
+      const ox = e.left + (e.width - video.videoWidth * s) / 2, oy = e.top + (e.height - video.videoHeight * s) / 2;
+      lienzo.width = Math.max(8, Math.round(p.width / FACTOR)); lienzo.height = Math.max(8, Math.round(p.height / FACTOR));
+      const sw = p.width / s, sh = p.height / s, k = sw / lienzo.width;
+      src = [(p.left - ox) / s - M * k, (p.top - oy) / s - M * k, sw + 2 * M * k, sh + 2 * M * k];
+      if (conFiltro) ctx.filter = 'blur(' + (18 / FACTOR).toFixed(1) + 'px) saturate(1.4) brightness(0.92)';
+      dibujar();
+    };
+    const listo = () => { medidas(); placa.classList.add('con-copia'); };
+    if (video.readyState >= 2) listo(); else video.addEventListener('loadeddata', listo, { once: true });
+    video.addEventListener('seeked', dibujar);
+    addEventListener('resize', medidas);
+    if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+      const cuadro = () => { dibujar(); video.requestVideoFrameCallback(cuadro); };
+      video.requestVideoFrameCallback(cuadro);
+    } else {
+      const loop = () => { if (!video.paused) dibujar(); requestAnimationFrame(loop); };
+      requestAnimationFrame(loop);
+    }
+  }
+
   // se pausa cuando el header no se ve
   new IntersectionObserver(([e]) => {
     if (reduce) return;
@@ -487,7 +527,7 @@
     const tick = () => {
       const p = (video.currentTime % 6) / 1.8;
       const x = p <= 1 ? (-120 + p * 240).toFixed(1) + '%' : '-120%';
-      if (x !== ultimo) { banda.style.setProperty('--x', x); ultimo = x; }
+      if (x !== ultimo) { banda.style.setProperty('--x', x); banda.style.display = p <= 1 ? '' : 'none'; ultimo = x; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
